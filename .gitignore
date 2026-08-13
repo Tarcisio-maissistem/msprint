@@ -1,0 +1,7 @@
+# Build .NET / distribuiveis (não versionar)
+bin/
+obj/
+publish/
+*.user
+*.exe
+diag_*.txt

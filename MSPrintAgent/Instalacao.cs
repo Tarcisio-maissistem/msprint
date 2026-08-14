@@ -25,22 +25,94 @@ public static class Instalacao
     /// <summary>
     /// Registra a tarefa de logon (roda "exe --agent" na sessao do usuario, RunLevel Limited
     /// para imprimir na termica, com auto-restart). Precisa de admin. Usado pelo modo --registrar.
+    ///
+    /// v1.3.1: NAO usa mais os cmdlets New-ScheduledTask* do PowerShell. Eles falhavam em
+    /// terminal de cliente com "New-ScheduledTaskTrigger : nao e possivel localizar um parametro
+    /// posicional que aceite o argumento ..." (resolucao de parameter set do modulo ScheduledTasks
+    /// varia com a versao do Windows/PowerShell e com nome de usuario/caminho fora do trivial).
+    /// Agora monta o XML da tarefa e registra com schtasks.exe — mesmo caminho que o proprio
+    /// Agendador de Tarefas usa ao importar, sem depender de parse de aspas nem de cmdlet.
     /// </summary>
     public static bool RegistrarTarefaAgora()
     {
         var exe = ExeAtual;
         var dir = Path.GetDirectoryName(exe)!;
         var usuario = $"{Environment.MachineName}\\{Environment.UserName}";
-        var ps = new StringBuilder()
-            .AppendLine("$ErrorActionPreference='Stop'")
-            .AppendLine($"if (Get-ScheduledTask -TaskName '{NomeTarefa}' -EA SilentlyContinue) {{ Unregister-ScheduledTask -TaskName '{NomeTarefa}' -Confirm:$false }}")
-            .AppendLine($"$a = New-ScheduledTaskAction -Execute '{exe}' -Argument '--agent' -WorkingDirectory '{dir}'")
-            .AppendLine($"$g = New-ScheduledTaskTrigger -AtLogOn -User '{usuario}'")
-            .AppendLine($"$p = New-ScheduledTaskPrincipal -UserId '{usuario}' -LogonType Interactive -RunLevel Limited")
-            .AppendLine("$s = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew")
-            .AppendLine($"Register-ScheduledTask -TaskName '{NomeTarefa}' -Action $a -Trigger $g -Principal $p -Settings $s | Out-Null")
+
+        // XML em UTF-16 (exigencia do schtasks /XML) num arquivo temporario
+        var xml = MontarXml(exe, dir, usuario);
+        var tmp = Path.Combine(Path.GetTempPath(), $"msprint_task_{Guid.NewGuid():N}.xml");
+        try
+        {
+            File.WriteAllText(tmp, xml, new UnicodeEncoding(false, true)); // UTF-16 LE com BOM
+            // /F sobrescreve a tarefa antiga (dispensa Unregister separado)
+            if (RodarSchtasks($"/Create /TN \"{NomeTarefa}\" /XML \"{tmp}\" /F")) return true;
+            var erro1 = UltimoErro;
+            // Fallback: alguns ambientes exigem o /RU explicito para casar o principal do XML
+            if (RodarSchtasks($"/Create /TN \"{NomeTarefa}\" /XML \"{tmp}\" /RU \"{usuario}\" /F")) return true;
+            UltimoErro = $"{erro1} | {UltimoErro}";  // mostra as duas tentativas na UI
+            return false;
+        }
+        catch (Exception ex) { UltimoErro = ex.Message; return false; }
+        finally { try { File.Delete(tmp); } catch { } }
+    }
+
+    /// <summary>XML da tarefa: gatilho de logon do usuario, sessao interativa, reinicio automatico.</summary>
+    private static string MontarXml(string exe, string dir, string usuario)
+    {
+        // escapa & < > " ' nos caminhos e no nome do usuario (pasta de perfil pode ter qualquer coisa)
+        string X(string s) => System.Security.SecurityElement.Escape(s) ?? "";
+        return new StringBuilder()
+            .AppendLine("<?xml version=\"1.0\" encoding=\"UTF-16\"?>")
+            .AppendLine("<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">")
+            .AppendLine("  <RegistrationInfo>")
+            .AppendLine("    <Description>MSPrint Agent - imprime cupons NFC-e na termica do terminal.</Description>")
+            .AppendLine("  </RegistrationInfo>")
+            .AppendLine("  <Triggers>")
+            .AppendLine("    <LogonTrigger>")
+            .AppendLine("      <Enabled>true</Enabled>")
+            .AppendLine($"      <UserId>{X(usuario)}</UserId>")   // so no logon DESTE usuario
+            .AppendLine("    </LogonTrigger>")
+            .AppendLine("  </Triggers>")
+            .AppendLine("  <Principals>")
+            .AppendLine("    <Principal id=\"Author\">")
+            .AppendLine($"      <UserId>{X(usuario)}</UserId>")
+            .AppendLine("      <LogonType>InteractiveToken</LogonType>")  // sessao do usuario = enxerga a impressora
+            .AppendLine("      <RunLevel>LeastPrivilege</RunLevel>")      // sem elevacao (equivale ao Limited antigo)
+            .AppendLine("    </Principal>")
+            .AppendLine("  </Principals>")
+            .AppendLine("  <Settings>")
+            .AppendLine("    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>")
+            .AppendLine("    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>")
+            .AppendLine("    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>")
+            .AppendLine("    <AllowHardTerminate>true</AllowHardTerminate>")
+            .AppendLine("    <StartWhenAvailable>true</StartWhenAvailable>")
+            .AppendLine("    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>")
+            .AppendLine("    <IdleSettings>")
+            .AppendLine("      <StopOnIdleEnd>false</StopOnIdleEnd>")
+            .AppendLine("      <RestartOnIdle>false</RestartOnIdle>")
+            .AppendLine("    </IdleSettings>")
+            .AppendLine("    <AllowStartOnDemand>true</AllowStartOnDemand>")
+            .AppendLine("    <Enabled>true</Enabled>")
+            .AppendLine("    <Hidden>false</Hidden>")
+            .AppendLine("    <RunOnlyIfIdle>false</RunOnlyIfIdle>")
+            .AppendLine("    <WakeToRun>false</WakeToRun>")
+            .AppendLine("    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>")  // nunca expira
+            .AppendLine("    <Priority>7</Priority>")
+            .AppendLine("    <RestartOnFailure>")
+            .AppendLine("      <Interval>PT1M</Interval>")                    // cai -> volta em 1 min
+            .AppendLine("      <Count>999</Count>")
+            .AppendLine("    </RestartOnFailure>")
+            .AppendLine("  </Settings>")
+            .AppendLine("  <Actions Context=\"Author\">")
+            .AppendLine("    <Exec>")
+            .AppendLine($"      <Command>{X(exe)}</Command>")
+            .AppendLine("      <Arguments>--agent</Arguments>")
+            .AppendLine($"      <WorkingDirectory>{X(dir)}</WorkingDirectory>")
+            .AppendLine("    </Exec>")
+            .AppendLine("  </Actions>")
+            .AppendLine("</Task>")
             .ToString();
-        return RodarPowerShell(ps);
     }
 
     /// <summary>Registra a tarefa e ja sobe o agente. Usado pelo modo --registrar (elevado).</summary>
@@ -59,7 +131,7 @@ public static class Instalacao
             // mata instancia antiga que possa estar rodando (para pegar a config nova)
             foreach (var pr in Process.GetProcessesByName("MSPrint"))
                 if (pr.Id != Environment.ProcessId) { try { pr.Kill(); } catch { } }
-            var psi = new ProcessStartInfo("schtasks.exe", $"/run /tn {NomeTarefa}") { UseShellExecute = false, CreateNoWindow = true };
+            var psi = new ProcessStartInfo("schtasks.exe", $"/Run /TN \"{NomeTarefa}\"") { UseShellExecute = false, CreateNoWindow = true };
             Process.Start(psi)?.WaitForExit(8000);
         }
         catch { }
@@ -78,24 +150,25 @@ public static class Instalacao
         try { File.WriteAllText(caminho, $"[InternetShortcut]\r\nURL={url}\r\n", new UTF8Encoding(false)); } catch { }
     }
 
-    /// <summary>Roda um bloco PowerShell via arquivo temporario (evita inferno de aspas).</summary>
-    private static bool RodarPowerShell(string comando)
+    /// <summary>Roda o schtasks.exe e guarda a saida (o schtasks escreve o erro no stdout, em pt-BR).</summary>
+    private static bool RodarSchtasks(string argumentos)
     {
-        var tmp = Path.Combine(Path.GetTempPath(), $"msprint_reg_{Guid.NewGuid():N}.ps1");
         try
         {
-            File.WriteAllText(tmp, comando, new UTF8Encoding(false));
-            var psi = new ProcessStartInfo("powershell.exe",
-                $"-NoProfile -ExecutionPolicy Bypass -File \"{tmp}\"")
-            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+            var psi = new ProcessStartInfo("schtasks.exe", argumentos)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
             using var p = Process.Start(psi)!;
-            var err = p.StandardError.ReadToEnd();
+            var saida = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
             p.WaitForExit();
-            UltimoErro = err;
+            UltimoErro = p.ExitCode == 0 ? "" : saida.Trim();
             return p.ExitCode == 0;
         }
         catch (Exception ex) { UltimoErro = ex.Message; return false; }
-        finally { try { File.Delete(tmp); } catch { } }
     }
 
     /// <summary>Mensagem de erro da ultima operacao (para a UI mostrar).</summary>

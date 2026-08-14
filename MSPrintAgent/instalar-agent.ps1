@@ -1,20 +1,34 @@
-# Instalador do MSPrintAgent no TERMINAL.
+# Instalador do MSPrintAgent no TERMINAL (v1.3.1).
 #
 # O agente imprime na TERMICA, e impressora USB so e acessivel pela SESSAO DO
 # USUARIO logado. Por isso roda como TAREFA AGENDADA "no logon" (sessao do usuario),
 # NAO como servico de sistema (Sessao 0, que ve a impressora mas nao imprime).
 #
-# Uso (PowerShell como Administrador, na pasta do MSPrintAgent.exe):
+# v1.3.1: o REGISTRO da tarefa nao e mais feito aqui com os cmdlets New-ScheduledTask*
+# (falhavam com "New-ScheduledTaskTrigger : nao e possivel localizar um parametro
+# posicional que aceite o argumento ..."). Quem registra e o proprio exe, via XML +
+# schtasks: um caminho unico, igual ao do instalador com janela.
+#
+# Uso (PowerShell como Administrador, na pasta do exe):
 #   .\instalar-agent.ps1
 
 $ErrorActionPreference = "Stop"
 $nome = "MSPrintAgent"
 $dir  = $PSScriptRoot
-$exe  = Join-Path $dir "MSPrintAgent.exe"
 $ini  = Join-Path $dir "MSClient.ini"
 $usuario = "$env:USERDOMAIN\$env:USERNAME"
 
-if (-not (Test-Path $exe)) { Write-Host "ERRO: MSPrintAgent.exe nao encontrado." -ForegroundColor Red; exit 1 }
+# exe: nome novo (MSPrint.exe) ou o antigo, se a pasta ainda for de uma versao velha
+$exe = @("MSPrint.exe", "MSPrintAgent.exe") |
+    ForEach-Object { Join-Path $dir $_ } |
+    Where-Object { Test-Path $_ } |
+    Select-Object -First 1
+if (-not $exe) { Write-Host "ERRO: MSPrint.exe nao encontrado nesta pasta." -ForegroundColor Red; exit 1 }
+
+# precisa de admin para mexer em tarefa agendada
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) { Write-Host "ERRO: abra o PowerShell como Administrador." -ForegroundColor Red; exit 1 }
 
 # .ini de exemplo se nao existir (sem here-string: array de linhas)
 if (-not (Test-Path $ini)) {
@@ -33,28 +47,21 @@ if (-not (Test-Path $ini)) {
     Write-Host "MSClient.ini criado -- preencha cnpj e serie." -ForegroundColor Yellow
 }
 
-# Remove instalacoes anteriores (servico antigo E tarefa antiga)
+# Remove o servico antigo, se a maquina veio da versao que instalava servico
 if (Get-Service $nome -ErrorAction SilentlyContinue) {
     Write-Host "Removendo servico antigo..."
     Stop-Service $nome -Force -ErrorAction SilentlyContinue
     sc.exe delete $nome | Out-Null
     Start-Sleep -Seconds 2
 }
-if (Get-ScheduledTask -TaskName $nome -ErrorAction SilentlyContinue) {
-    Unregister-ScheduledTask -TaskName $nome -Confirm:$false
+
+# Registra a tarefa de logon e sobe o agente (o exe monta o XML e chama o schtasks).
+# Start-Process -Wait porque o exe e GUI (WinExe): com "&" o PowerShell nao esperaria o fim.
+$p = Start-Process -FilePath $exe -ArgumentList "--registrar" -Wait -PassThru -WindowStyle Hidden
+if ($p.ExitCode -ne 0) {
+    Write-Host "ERRO: falha ao registrar a tarefa. Rode 'schtasks /Query /TN $nome' para ver o estado." -ForegroundColor Red
+    exit 1
 }
-
-# Tarefa: roda no LOGON do usuario, NA SESSAO DELE (acesso a impressora),
-# reinicia sozinha se cair, e nunca expira.
-$acao    = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $dir
-$gatilho = New-ScheduledTaskTrigger -AtLogOn -User $usuario
-$princ   = New-ScheduledTaskPrincipal -UserId $usuario -LogonType Interactive -RunLevel Limited
-$cfg     = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
-
-Register-ScheduledTask -TaskName $nome -Action $acao -Trigger $gatilho -Principal $princ -Settings $cfg -Description "MSPrint Agent - imprime cupons NFC-e na termica do terminal." | Out-Null
-
-Start-ScheduledTask -TaskName $nome
-Start-Sleep -Seconds 2
 
 Write-Host ""
 Write-Host "MSPrintAgent instalado como tarefa de logon (sessao do usuario $usuario)." -ForegroundColor Green

@@ -16,7 +16,9 @@ $ErrorActionPreference = "Stop"
 $nome = "MSPrintAgent"
 $dir  = $PSScriptRoot
 $ini  = Join-Path $dir "MSClient.ini"
-$usuario = "$env:USERDOMAIN\$env:USERNAME"
+# COMPUTERNAME, nao USERDOMAIN: fora de dominio o USERDOMAIN vira "WORKGROUP" e a mensagem
+# final mostrava "WORKGROUP\usuario", que nao e o usuario que a tarefa usa (visto no teste 13/08)
+$usuario = "$env:COMPUTERNAME\$env:USERNAME"
 
 # exe: nome novo (MSPrint.exe) ou o antigo, se a pasta ainda for de uma versao velha
 $exe = @("MSPrint.exe", "MSPrintAgent.exe") |

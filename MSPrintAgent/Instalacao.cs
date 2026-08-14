@@ -30,7 +30,7 @@ public static class Instalacao
     /// terminal de cliente com "New-ScheduledTaskTrigger : nao e possivel localizar um parametro
     /// posicional que aceite o argumento ..." (resolucao de parameter set do modulo ScheduledTasks
     /// varia com a versao do Windows/PowerShell e com nome de usuario/caminho fora do trivial).
-    /// Agora monta o XML da tarefa e registra com schtasks.exe — mesmo caminho que o proprio
+    /// Agora monta o XML da tarefa e registra com schtasks.exe - mesmo caminho que o proprio
     /// Agendador de Tarefas usa ao importar, sem depender de parse de aspas nem de cmdlet.
     /// </summary>
     public static bool RegistrarTarefaAgora()

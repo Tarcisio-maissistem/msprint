@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Windows.Forms;
 using MSPrintAgent;
 using Microsoft.Extensions.DependencyInjection;
@@ -44,7 +45,11 @@ internal static class Program
 
         // O .ini fica ao lado do exe (PastaExe), NAO em AppContext.BaseDirectory (temp de extracao).
         var iniPath = Path.Combine(PastaExe, "MSClient.ini");
-        const string versao = "1.3.0";
+        // Versao vem do csproj (<Version>), nunca mais escrita a mao: o build 1.4.0 se anunciava
+        // como "1.3.0" no log e no OLA porque esta linha era uma constante esquecida.
+        var versao = System.Reflection.Assembly.GetExecutingAssembly()
+            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion.Split('+')[0] ?? "?";
 
         var builder = Host.CreateApplicationBuilder(args);
         builder.Logging.ClearProviders();

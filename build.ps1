@@ -23,7 +23,10 @@ foreach ($proj in @("MSPrintServer","MSPrintAgent")) {
     $out = Join-Path $saida $proj
     dotnet publish $csproj -c Release -r win-x64 --self-contained -o $out
     if ($LASTEXITCODE -ne 0) { Write-Host "FALHA ao compilar $proj" -ForegroundColor Red; exit 1 }
-    $exe = Join-Path $out "$proj.exe"
+    # O agente publica como MSPrint.exe (AssemblyName=MSPrint), nao MSPrintAgent.exe —
+    # procurar pelo nome do projeto fazia o script terminar sem confirmar o binario.
+    $nomeExe = if ($proj -eq "MSPrintAgent") { "MSPrint.exe" } else { "$proj.exe" }
+    $exe = Join-Path $out $nomeExe
     if (Test-Path $exe) {
         $mb = [math]::Round((Get-Item $exe).Length/1MB,1)
         Write-Host "OK: $exe ($mb MB)" -ForegroundColor Green
@@ -33,4 +36,4 @@ foreach ($proj in @("MSPrintServer","MSPrintAgent")) {
 Write-Host ""
 Write-Host "=== PRONTO ===" -ForegroundColor Green
 Write-Host "Servidor: $saida\MSPrintServer\MSPrintServer.exe"
-Write-Host "Terminal: $saida\MSPrintAgent\MSPrintAgent.exe"
+Write-Host "Terminal: $saida\MSPrintAgent\MSPrint.exe"

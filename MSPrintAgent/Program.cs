@@ -47,9 +47,9 @@ internal static class Program
         var iniPath = Path.Combine(PastaExe, "MSClient.ini");
         // Versao vem do csproj (<Version>), nunca mais escrita a mao: o build 1.4.0 se anunciava
         // como "1.3.0" no log e no OLA porque esta linha era uma constante esquecida.
-        var versao = System.Reflection.Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()
-            ?.InformationalVersion.Split('+')[0] ?? "?";
+        var versao = Versao.Atual;
+        EstadoConexao.Instancia.IniPath = iniPath;
+        Atualizador.LimparSobras();             // apaga o .exe.old da atualizacao anterior
 
         var builder = Host.CreateApplicationBuilder(args);
         builder.Logging.ClearProviders();
@@ -97,6 +97,7 @@ sealed class AgenteWorker : BackgroundService
         }
 
         EstadoConexao.Instancia.Serie = cfg.Serie;
+        EstadoConexao.Instancia.Config = cfg;   // a bandeja troca a impressora nesta instancia
         var impressora = new Impressora(cfg, _log);
         EstadoConexao.Instancia.Impressora = impressora.NomeEfetivo();
         _log.LogInformation("Terminal serie {Serie} | impressora: {Imp}", cfg.Serie, impressora.NomeEfetivo());

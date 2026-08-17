@@ -22,6 +22,13 @@ public sealed class EstadoConexao
 
     private readonly object _lock = new();
 
+    /// <summary>Config viva do agente (a mesma instancia que a Impressora le) - a bandeja
+    /// troca a impressora aqui e a proxima impressao ja sai na nova, sem reiniciar.</summary>
+    public AgentConfig? Config { get; set; }
+
+    /// <summary>Caminho do MSClient.ini, para gravar o que muda pela bandeja.</summary>
+    public string IniPath { get; set; } = "";
+
     public StatusAgente Status { get; private set; } = StatusAgente.Iniciando;
     public string Serie { get; set; } = "";
     public string Impressora { get; set; } = "";
@@ -41,6 +48,31 @@ public sealed class EstadoConexao
             if (erro is not null) UltimoErro = erro;
         }
         Mudou?.Invoke();
+    }
+
+    /// <summary>
+    /// Troca a impressora pelo menu da bandeja: grava no MSClient.ini e aplica na config viva.
+    /// Vazio = impressora padrao do Windows. Devolve (ok, erro) para a bandeja avisar o operador.
+    /// </summary>
+    public (bool ok, string erro) TrocarImpressora(string nome)
+    {
+        try
+        {
+            var cfg = Config;
+            if (cfg is null || IniPath.Length == 0) return (false, "agente ainda carregando a configuracao");
+            cfg.Impressora = nome;
+            cfg.Save(IniPath);                       // persiste: sobrevive a reinicio do terminal
+            Impressora = string.IsNullOrWhiteSpace(nome) ? ImpressoraPadraoDoWindows() : nome;
+            Mudou?.Invoke();
+            return (true, "");
+        }
+        catch (Exception ex) { return (false, ex.Message); }
+    }
+
+    private static string ImpressoraPadraoDoWindows()
+    {
+        try { using var doc = new System.Drawing.Printing.PrintDocument(); return doc.PrinterSettings.PrinterName; }
+        catch { return ""; }
     }
 
     /// <summary>Texto curto pro tooltip do icone.</summary>

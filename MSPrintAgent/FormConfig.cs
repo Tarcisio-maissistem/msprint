@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Drawing.Printing;
 using System.Text;
 using System.Windows.Forms;
@@ -15,12 +14,13 @@ public sealed class FormConfig : Form
     private string _ini = "";
 
     private readonly TextBox _cnpj   = new();
-    private readonly TextBox _serie  = new();
+    private readonly TextBox _serie  = new() { Text = "001" };   // caixa 1 e o padrao
     private readonly TextBox _modelo = new() { Text = "65" };
     private readonly TextBox _servidor = new() { Text = "fiscal.maissistem.com.br" };
     private readonly TextBox _porta  = new() { Text = "3011" };
     private readonly ComboBox _impressora = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly Label _status = new();
+    private readonly Button _btAtualizar = new() { Text = "Atualizar" };
 
     public FormConfig()
     {
@@ -30,7 +30,7 @@ public sealed class FormConfig : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false; MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(450, 370);
+        ClientSize = new Size(450, 410);
 
         int x1 = 20, x2 = 155, w = 275, y = 20, h = 26, dy = 38;
 
@@ -67,6 +67,16 @@ public sealed class FormConfig : Form
         _status.SetBounds(x1, y, 410, 46); _status.ForeColor = Color.DimGray;
         _status.Text = "Preencha o CNPJ, a serie e escolha a impressora. Depois clique Instalar.";
         Controls.Add(_status);
+        y += 52;
+
+        // ---- rodape: versao que esta instalada + botao de atualizar pelo servidor fiscal ----
+        Controls.Add(new Label
+        {
+            Text = $"MSPrint {Versao.Atual}", Left = x1, Top = y + 7, AutoSize = true, ForeColor = Color.Gray
+        });
+        _btAtualizar.SetBounds(x1 + 300, y, 100, 28);
+        _btAtualizar.Click += async (_, _) => await AtualizarAsync();
+        Controls.Add(_btAtualizar);
 
         CarregarImpressoras();
         CarregarIniSeExistir();
@@ -197,16 +207,7 @@ public sealed class FormConfig : Form
             Application.DoEvents();
 
             // 3) registra a tarefa de logon + sobe o agente (eleva se preciso)
-            bool ok;
-            if (Instalacao.EhAdmin())
-                ok = Instalacao.RegistrarEIniciar();
-            else
-            {
-                var psi = new ProcessStartInfo(Instalacao.ExeAtual, "--registrar") { UseShellExecute = true, Verb = "runas" };
-                using var p = Process.Start(psi)!;
-                p.WaitForExit();
-                ok = p.ExitCode == 0;
-            }
+            bool ok = Instalacao.RegistrarElevandoSePreciso();
 
             if (ok)
                 Ok("Instalado! O icone do MSPrint (bolinha) aparece na bandeja - verde = conectado.\nAtalhos NF-e e PDV criados na area de trabalho.");
@@ -218,6 +219,40 @@ public sealed class FormConfig : Form
             Erro("Sem permissao para gravar aqui. Rode este instalador como Administrador.");
         }
         catch (Exception ex) { Erro("Falha ao instalar: " + ex.Message); }
+    }
+
+    /// <summary>
+    /// Botao Atualizar do rodape: consulta o servidor fiscal, e se houver versao nova baixa,
+    /// troca o exe e re-registra a tarefa. Sem versao nova, so avisa - nao mexe em nada.
+    /// </summary>
+    private async Task AtualizarAsync()
+    {
+        _btAtualizar.Enabled = false;
+        try
+        {
+            Info("Procurando atualizacao no servidor...");
+            var (info, erro) = await Atualizador.ConsultarAsync();
+            if (info is null) { Erro("Nao consegui consultar o servidor: " + erro); return; }
+
+            if (!Atualizador.EhMaisNova(info.Versao)) { Ok($"Ja esta na versao mais nova ({Versao.Atual})."); return; }
+
+            var r = MessageBox.Show(
+                $"Versao {info.Versao} disponivel (voce tem a {Versao.Atual}).\n\nAtualizar agora?",
+                "MSPrint", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (r != DialogResult.Yes) { Info("Atualizacao cancelada."); return; }
+
+            var progresso = new Progress<string>(txt => { Info(txt); Application.DoEvents(); });
+            var (feito, msg) = await Atualizador.AtualizarAsync(progresso);
+            if (feito)
+            {
+                Ok(msg + " Feche esta janela.");
+                MessageBox.Show(msg, "MSPrint", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Close();   // este exe ja foi substituido; a janela nao continua na versao velha
+            }
+            else Erro(msg);
+        }
+        catch (Exception ex) { Erro("Falha ao atualizar: " + ex.Message); }
+        finally { _btAtualizar.Enabled = true; }
     }
 
     private void Ok(string m)   { _status.ForeColor = Color.SeaGreen;  _status.Text = m; }

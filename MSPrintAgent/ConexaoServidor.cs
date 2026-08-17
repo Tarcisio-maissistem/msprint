@@ -159,6 +159,8 @@ public sealed class ConexaoServidor
         EstadoConexao.Instancia.Definir(StatusAgente.Imprimindo, cupom: id);
 
         var (ok, motivo) = await _impressora.ImprimirAsync(pdf, id, ct);
+        // historico do terminal (visivel pelo icone da bandeja) - guarda o PDF p/ reimpressao
+        HistoricoImpressao.Instancia.Registrar(id, _impressora.NomeEfetivo(), ok, motivo, pdf);
         if (ok)
         {
             await stream.WriteAsync(Protocolo.LinhaOk(id), ct);

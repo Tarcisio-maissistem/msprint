@@ -39,14 +39,14 @@ if (-not (Test-Path $ini)) {
         "ipServidor = fiscal.maissistem.com.br",
         "port       = 3011",
         "cnpj       = ",
-        "serie      = ",
+        "serie      = 001",   # caixa 1 e o padrao
         "modelo     = 65",
         "impressora = ",
         "margemTopo = 0",
         "margemEsq  = 0"
     )
     Set-Content -Path $ini -Value $linhas -Encoding UTF8
-    Write-Host "MSClient.ini criado -- preencha cnpj e serie." -ForegroundColor Yellow
+    Write-Host "MSClient.ini criado -- preencha o cnpj (serie ja vem 001)." -ForegroundColor Yellow
 }
 
 # Remove o servico antigo, se a maquina veio da versao que instalava servico

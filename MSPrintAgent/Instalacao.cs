@@ -115,6 +115,24 @@ public static class Instalacao
             .ToString();
     }
 
+    /// <summary>
+    /// Registra a tarefa elevando (UAC) quando o processo atual nao e admin - reexecuta a si
+    /// mesmo com --registrar. E o caminho usado pelo botao Instalar e pelo Atualizar.
+    /// </summary>
+    public static bool RegistrarElevandoSePreciso()
+    {
+        if (EhAdmin()) return RegistrarEIniciar();
+        try
+        {
+            var psi = new ProcessStartInfo(ExeAtual, "--registrar") { UseShellExecute = true, Verb = "runas" };
+            using var p = Process.Start(psi)!;
+            p.WaitForExit();
+            if (p.ExitCode != 0) UltimoErro = "o registro elevado terminou com erro (permissao negada?).";
+            return p.ExitCode == 0;
+        }
+        catch (Exception ex) { UltimoErro = ex.Message; return false; }
+    }
+
     /// <summary>Registra a tarefa e ja sobe o agente. Usado pelo modo --registrar (elevado).</summary>
     public static bool RegistrarEIniciar()
     {

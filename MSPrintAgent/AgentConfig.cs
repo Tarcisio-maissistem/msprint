@@ -12,7 +12,8 @@ public sealed class AgentConfig
     public string IpServidor { get; set; } = "fiscal.maissistem.com.br";
     public int    Port       { get; set; } = 3001;
     public string Cnpj       { get; set; } = "";
-    public string Serie      { get; set; } = "";   // <- a identidade do terminal
+    // 001 e a serie padrao do caixa 1 - a esmagadora maioria dos terminais (pedido do dono)
+    public string Serie      { get; set; } = "001";  // <- a identidade do terminal
     public string Modelo     { get; set; } = "65";
     public string Impressora { get; set; } = "";   // vazio = impressora padrão do Windows
     public int    MargemTopo { get; set; } = 0;

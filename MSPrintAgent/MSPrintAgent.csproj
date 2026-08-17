@@ -14,8 +14,10 @@
     <OutputType>WinExe</OutputType>
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>MSPrint</AssemblyName>
-    <!-- 1.3.1: registro da tarefa via XML + schtasks (o New-ScheduledTaskTrigger falhava no cliente) -->
-    <Version>1.4.0</Version>
+    <!-- 1.3.1: registro da tarefa via XML + schtasks (o New-ScheduledTaskTrigger falhava no cliente)
+         1.4.0: OK so quando a impressora pode mesmo por papel para fora (PR #430)
+         1.5.0: versao no rodape + botao Atualizar, historico de impressao e troca de impressora na bandeja -->
+    <Version>1.5.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Ícone amigável do exe (aparece no Explorer, atalho e barra de tarefas) -->
     <ApplicationIcon>msprint.ico</ApplicationIcon>

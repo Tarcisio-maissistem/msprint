@@ -11,6 +11,9 @@ public sealed class TerminalConectado
     public DateTime UltimoContatoUtc { get; set; } = DateTime.UtcNow;
     public string? UltimoCupomId { get; set; }
     public DateTime? UltimaEntregaUtc { get; set; }
+    /// <summary>Versão do agente e impressora efetiva, informadas no OLA (agente >= 1.4.0).</summary>
+    public string? VersaoAgente { get; init; }
+    public string? Impressora { get; init; }
 }
 
 /// <summary>

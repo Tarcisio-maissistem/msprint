@@ -39,6 +39,10 @@ public sealed class StatusJson
             var terminais = _registro.Todos().Select(t => new
             {
                 trinca = t.Trinca,
+                // Impressora efetiva do terminal: sem isso, "não saiu papel" só se diagnostica
+                // pedindo o log na máquina do cliente (caso de 16/08/2026).
+                impressora = t.Impressora ?? "(agente antigo — não informa)",
+                versaoAgente = t.VersaoAgente ?? "?",
                 conectadoDesde = t.DesdeUtc.ToLocalTime(),
                 ultimoContato = t.UltimoContatoUtc.ToLocalTime(),
                 filaPendente = _fila.Contar(t.Trinca),
@@ -49,7 +53,7 @@ public sealed class StatusJson
             var status = new
             {
                 servico = "MSPrintServer",
-                versao = "1.0.0",
+                versao = "1.1.0",
                 agora = DateTime.Now,
                 noArDesde = _inicioUtc.ToLocalTime(),
                 porta = _cfg.Port,

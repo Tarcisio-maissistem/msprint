@@ -56,7 +56,15 @@ public sealed class TerminalSessao
                 throw new IOException($"handshake inválido: {primeira}");
 
             var trinca = $"{cmd.args[0]}|{cmd.args[2]}|{cmd.args[1]}"; // cnpj|modelo|serie
-            _terminal = new TerminalConectado { Trinca = trinca, Sessao = this };
+            // args[3] = versão do agente; args[4] = impressora efetiva (agente >= 1.4.0, URL-encoded).
+            // Agente antigo não manda: fica null e o status.json mostra "-".
+            _terminal = new TerminalConectado
+            {
+                Trinca = trinca,
+                Sessao = this,
+                VersaoAgente = cmd.args.Length >= 4 ? cmd.args[3] : null,
+                Impressora   = cmd.args.Length >= 5 ? Desescapar(cmd.args[4]) : null
+            };
 
             // Regra "um cupom, um terminal": conexão nova vence, a antiga é derrubada
             _registro.Registrar(_terminal, out var substituido);
@@ -65,7 +73,8 @@ public sealed class TerminalSessao
                 _log.LogWarning("Trinca {Trinca} reconectou de {End}. Encerrando a conexão anterior.", trinca, endpoint);
                 substituido.Sessao.Encerrar();
             }
-            _log.LogInformation("Terminal {Trinca} conectado de {End}.", trinca, endpoint);
+            _log.LogInformation("Terminal {Trinca} conectado de {End}. Agente {Versao}, impressora: {Impressora}",
+                trinca, endpoint, _terminal.VersaoAgente ?? "?", _terminal.Impressora ?? "(não informada)");
 
             var ultimaAtividade = DateTime.UtcNow;
             using var varreTimer = new PeriodicTimer(IntervaloVarreFila);
@@ -162,6 +171,13 @@ public sealed class TerminalSessao
     public void Encerrar() { try { _tcp.Close(); } catch { } }
 
     private static byte[] Bytes(string s) => Encoding.UTF8.GetBytes(s);
+
+    /// <summary>Desfaz o URL-encode do OLA. Terminal mal-comportado não derruba a sessão.</summary>
+    private static string? Desescapar(string valor)
+    {
+        try { return Uri.UnescapeDataString(valor); } catch { return valor; }
+    }
+
     private static (string verbo, string[] args) Parse(string linha)
     {
         var p = linha.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);

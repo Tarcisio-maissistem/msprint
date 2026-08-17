@@ -6,7 +6,7 @@ namespace MSPrintAgent;
 /// Protocolo mínimo MSPrint — 4 mensagens + heartbeat. Uma mensagem por linha (terminada em \n).
 /// Cabeçalho em texto; o corpo do CUPOM vem como bloco binário anunciado por tamanho.
 ///
-///   Agent  -> Server   OLA cnpj serie modelo versao
+///   Agent  -> Server   OLA cnpj serie modelo versao [impressora]   (impressora = URL-encoded, opcional)
 ///   Server -> Agent    CUPOM id tamanhoBytes \n <bytes do pdf>
 ///   Agent  -> Server   OK id
 ///   Agent  -> Server   FALHA id motivo
@@ -26,8 +26,18 @@ public static class Protocolo
     public static readonly TimeSpan IntervaloPing = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan TimeoutPong   = TimeSpan.FromSeconds(45); // 3 pings sem resposta = conexão morta
 
-    public static byte[] LinhaOla(AgentConfig c, string versao)
-        => Encoding.UTF8.GetBytes($"{Ola} {c.Cnpj} {c.Serie} {c.Modelo} {versao}\n");
+    /// <summary>
+    /// OLA + (v1.4.0) a impressora efetiva do terminal, URL-encoded para caber em UM argumento
+    /// mesmo tendo espaços. Servidor antigo ignora o argumento extra (ele exige >= 3 args),
+    /// então dá para atualizar agente e servidor em qualquer ordem.
+    /// </summary>
+    public static byte[] LinhaOla(AgentConfig c, string versao, string? impressora = null)
+    {
+        var extra = string.IsNullOrWhiteSpace(impressora)
+            ? ""
+            : " " + Uri.EscapeDataString(impressora.Length > 300 ? impressora[..300] : impressora);
+        return Encoding.UTF8.GetBytes($"{Ola} {c.Cnpj} {c.Serie} {c.Modelo} {versao}{extra}\n");
+    }
 
     public static byte[] LinhaOk(string id)
         => Encoding.UTF8.GetBytes($"{Ok} {id}\n");

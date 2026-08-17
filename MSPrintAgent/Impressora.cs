@@ -8,6 +8,11 @@ namespace MSPrintAgent;
 /// Imprime o PDF do cupom na impressora configurada (ou na padrão do Windows se em branco).
 /// Regra de ouro (defesa F6): só devolve sucesso se a impressão REALMENTE foi aceita pelo spool.
 /// Papel acabou / impressora offline => devolve falha => o servidor reenvia. Nunca "some em silêncio".
+///
+/// v1.4.0 (16/08/2026): "o spool aceitou" NÃO era prova de papel. Antes de imprimir, agora a
+/// gente pergunta ao Windows (StatusImpressora) se a impressora efetiva é de verdade e está apta —
+/// impressora virtual (Print to PDF), offline, sem papel ou fila pausada viram FALHA com motivo,
+/// e o servidor reenvia quando o terminal se resolver, em vez de o cupom sumir com um OK falso.
 /// </summary>
 public sealed class Impressora
 {
@@ -40,13 +45,54 @@ public sealed class Impressora
     }
 
     /// <summary>
+    /// Descrição da impressora efetiva para log e para o servidor (vai no OLA -> status.json).
+    /// Assim dá para diagnosticar "não saiu papel" daqui, sem depender do cliente abrir o log.
+    /// </summary>
+    public string DescricaoEfetiva()
+    {
+        var nome = NomeEfetivo();
+        var info = StatusImpressora.Consultar(nome);
+        if (info is null) return nome;
+        var alerta = info.EhVirtual() ? " VIRTUAL!" : (info.MotivoBloqueio() is { } m ? $" ({m})" : "");
+        return info.Resumo() + alerta;
+    }
+
+    /// <summary>
+    /// Impedimento REAL de sair papel — ou null se a impressora está apta.
+    /// Separado do ImprimirAsync porque a janela de configuração também usa (botão "Imprimir teste").
+    /// </summary>
+    public string? MotivoNaoImprimir()
+    {
+        if (!ImpressoraExiste())
+            return $"impressora '{_cfg.Impressora}' não encontrada no Windows";
+
+        var nome = NomeEfetivo();
+        if (string.IsNullOrWhiteSpace(nome))
+            return "nenhuma impressora configurada e o Windows não tem impressora padrão";
+
+        var info = StatusImpressora.Consultar(nome);
+        if (info is null) return null;   // não deu para consultar -> não bloqueia, tenta imprimir
+
+        // Causa nº 1 do "recebeu o cupom e não saiu nada": a padrão do Windows é virtual.
+        if (info.EhVirtual())
+            return $"a impressora em uso é VIRTUAL ('{info.Nome}', porta {info.Porta}) — o cupom vira arquivo, não papel. "
+                 + "Configure a térmica no campo 'impressora' do MSClient.ini";
+
+        return info.MotivoBloqueio();
+    }
+
+    /// <summary>
     /// Grava o PDF em arquivo temporário e imprime. Devolve (sucesso, motivo).
-    /// Falha = impressora inexistente, offline, sem papel, ou erro no spool.
+    /// Falha = impressora inexistente, virtual, offline, sem papel, ou erro no spool.
     /// </summary>
     public async Task<(bool ok, string motivo)> ImprimirAsync(byte[] pdf, string cupomId, CancellationToken ct)
     {
-        if (!ImpressoraExiste())
-            return (false, $"impressora '{_cfg.Impressora}' não encontrada no Windows");
+        // Barreira ANTES de gastar o cupom: se não vai sair papel, é FALHA (servidor reenvia).
+        if (MotivoNaoImprimir() is { } impedimento)
+        {
+            _log?.LogWarning("Cupom {Id} NÃO impresso: {Motivo}.", cupomId, impedimento);
+            return (false, impedimento);
+        }
 
         var tmp = Path.Combine(Path.GetTempPath(), $"msprint_{cupomId}.pdf");
         var tmpEscala = Path.Combine(Path.GetTempPath(), $"msprint_{cupomId}_s.pdf");
@@ -72,6 +118,14 @@ public sealed class Impressora
             var alvo = NomeEfetivo();
             // PDFtoPrinter usa o PDFium embutido — não depende de Acrobat/leitor instalado no terminal
             await _printer.Print(new PrintingOptions(alvo, alvoImpressao), TimeoutImpressao);
+
+            // O spool aceitou — mas a impressora pode ter caído no meio do caminho. Pergunta de novo:
+            // se ela está offline/sem papel AGORA, o job ficou preso na fila e nada saiu.
+            if (StatusImpressora.Consultar(alvo)?.MotivoBloqueio() is { } depois)
+            {
+                _log?.LogWarning("Cupom {Id} entregue ao spool, mas a impressora está: {Motivo}. Tratando como FALHA.", cupomId, depois);
+                return (false, $"job preso na fila — {depois}");
+            }
 
             return (true, "");
         }

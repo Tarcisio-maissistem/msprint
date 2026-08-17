@@ -64,10 +64,17 @@ public sealed class ConexaoServidor
         using var sessaoCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var sct = sessaoCts.Token;
 
-        // 1) Se apresenta: "sou CNPJ, série, modelo". A SÉRIE é o endereço do terminal.
-        await stream.WriteAsync(Protocolo.LinhaOla(_cfg, _versao), sct);
-        _log.LogInformation("Conectado a {Host}:{Porta} como serie {Serie}.",
-            _cfg.IpServidor, _cfg.Port, _cfg.Serie);
+        // 1) Se apresenta: "sou CNPJ, série, modelo" + qual impressora vai usar (v1.4.0),
+        //    para o servidor mostrar isso no status.json. A SÉRIE é o endereço do terminal.
+        var impressoraEfetiva = _impressora.DescricaoEfetiva();
+        await stream.WriteAsync(Protocolo.LinhaOla(_cfg, _versao, impressoraEfetiva), sct);
+        _log.LogInformation("Conectado a {Host}:{Porta} como serie {Serie}. Impressora: {Impressora}",
+            _cfg.IpServidor, _cfg.Port, _cfg.Serie, impressoraEfetiva);
+
+        // Avisa alto e claro se o terminal está conectado mas incapaz de imprimir — é o caso
+        // em que tudo parece verde e o cliente diz "não saiu cupom".
+        if (_impressora.MotivoNaoImprimir() is { } impedimento)
+            _log.LogWarning("ATENÇÃO: este terminal NÃO vai imprimir — {Motivo}.", impedimento);
         EstadoConexao.Instancia.Definir(StatusAgente.Conectado);
 
         var ultimoPong = DateTime.UtcNow;

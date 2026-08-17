@@ -134,6 +134,21 @@ public sealed class FormConfig : Form
             using var doc = new PrintDocument();
             if (!string.IsNullOrEmpty(alvo)) doc.PrinterSettings.PrinterName = alvo;
             if (!doc.PrinterSettings.IsValid) { Erro("Impressora invalida."); return; }
+
+            // Avisa ANTES de "enviar com sucesso" para uma impressora que nao poe papel para fora
+            // (Print to PDF, offline, sem papel) - senao o instalador da falso positivo.
+            var efetiva = string.IsNullOrEmpty(alvo) ? doc.PrinterSettings.PrinterName : alvo;
+            var info = StatusImpressora.Consultar(efetiva);
+            if (info is not null)
+            {
+                if (info.EhVirtual())
+                {
+                    Erro($"'{info.Nome}' e uma impressora VIRTUAL (porta {info.Porta}) - o cupom vira arquivo, nao papel.\r\n"
+                       + "Escolha a impressora termica no campo Impressora.");
+                    return;
+                }
+                if (info.MotivoBloqueio() is { } motivo) { Erro($"A impressora nao esta pronta: {motivo}."); return; }
+            }
             doc.PrintPage += (_, e) =>
             {
                 using var f = new Font("Consolas", 10);

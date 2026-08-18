@@ -6,7 +6,8 @@
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <!-- Embute TAMBEM os arquivos de conteudo (o PDFtoPrinter_m.exe) dentro do exe unico -->
+    <!-- Embute tambem arquivos de conteudo dentro do exe unico (o pdfium.dll nativo do Docnet
+         sai por IncludeNativeLibrariesForSelfExtract; isto cobre qualquer conteudo extra) -->
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -17,8 +18,10 @@
     <!-- 1.3.1: registro da tarefa via XML + schtasks (o New-ScheduledTaskTrigger falhava no cliente)
          1.4.0: OK so quando a impressora pode mesmo por papel para fora (PR #430)
          1.5.0: versao no rodape + botao Atualizar, historico de impressao e troca de impressora na bandeja
-         1.5.1: instala SEMPRE em C:\MaisSistem\MSPrint (instalador roda de qualquer pasta; antigo vira .old) -->
-    <Version>1.5.1</Version>
+         1.5.1: instala SEMPRE em C:\MaisSistem\MSPrint (instalador roda de qualquer pasta; antigo vira .old)
+         1.5.2: motor de impressao novo — PDFium embutido + GDI, sem exe externo nem dialogo
+                (PDFtoPrinter_m.exe travava com "PDF corrupted?" e o agente dava OK sem papel) -->
+    <Version>1.5.2</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Ícone amigável do exe (aparece no Explorer, atalho e barra de tarefas) -->
     <ApplicationIcon>msprint.ico</ApplicationIcon>
@@ -26,11 +29,9 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.0" />
-    <!-- O pacote ja traz o PDFtoPrinter_m.exe como conteudo; com IncludeAllContentForSelfExtract
-         o runtime o extrai junto do exe unico, na mesma pasta onde a lib o procura. -->
-    <PackageReference Include="PDFtoPrinter" Version="1.5.6" />
-    <!-- Escala o cupom pra caber na área imprimível da térmica (corta o último dígito à direita). -->
-    <PackageReference Include="PdfSharp" Version="6.1.1" />
+    <!-- Motor de impressao 1.5.2: PDFium (o mesmo do Chrome) embutido via PDFtoImage -> bitmap -> GDI.
+         Substitui PDFtoPrinter (exe externo com dialogo) e PdfSharp (escala agora e feita no desenho). -->
+    <PackageReference Include="PDFtoImage" Version="4.1.1" />
   </ItemGroup>
 
 </Project>

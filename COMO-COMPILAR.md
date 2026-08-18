@@ -32,9 +32,10 @@ NÃO precisa instalar nada, é só copiar o `.exe`.
 ## 3. Se der erro de compilação
 
 É esperado na primeira vez — me manda a mensagem de erro **inteira** que eu corrijo.
-O ponto mais provável de precisar ajuste é a **impressão** (`MSPrintAgent\Impressora.cs`),
-que usa o pacote `PDFtoPrinter`. Se a versão não resolver, troque no
-`MSPrintAgent.csproj` a linha do PDFtoPrinter para a versão mais nova que o NuGet listar.
+O ponto mais provável de precisar ajuste é a **impressão** (`MSPrintAgent\MotorImpressao.cs`),
+que usa o pacote `PDFtoImage` (PDFium embutido; desde a 1.5.2 — antes era o `PDFtoPrinter`,
+um exe externo que abria diálogo e travava). Se a versão não resolver, troque no
+`MSPrintAgent.csproj` a linha do PDFtoImage para a versão mais nova que o NuGet listar.
 
 ## 4. Testar (depois de compilar)
 

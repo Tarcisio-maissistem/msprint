@@ -1,6 +1,5 @@
 using System.Drawing.Printing;
 using Microsoft.Extensions.Logging;
-using PDFtoPrinter;
 
 namespace MSPrintAgent;
 
@@ -13,13 +12,16 @@ namespace MSPrintAgent;
 /// gente pergunta ao Windows (StatusImpressora) se a impressora efetiva é de verdade e está apta —
 /// impressora virtual (Print to PDF), offline, sem papel ou fila pausada viram FALHA com motivo,
 /// e o servidor reenvia quando o terminal se resolver, em vez de o cupom sumir com um OK falso.
+///
+/// v1.5.2 (18/08/2026): motor de impressão trocado. O PDFtoPrinter_m.exe externo abria diálogo
+/// ("PDF corrupted?") num Windows lite e o agente dava OK sem papel. Agora é PDFium embutido +
+/// GDI (MotorImpressao) dentro do processo: erro vira exceção -> FALHA -> reenvio.
 /// </summary>
 public sealed class Impressora
 {
     private readonly AgentConfig _cfg;
     private readonly ILogger? _log;
-    private readonly PDFtoPrinterPrinter _printer = new();
-    // 2 min cobre fila/USB da térmica — passado ao Print (API do PDFtoPrinter 1.5.6)
+    // Teto para render+spool: cobre fila/USB lenta da térmica; acima disso é travamento -> FALHA
     private static readonly TimeSpan TimeoutImpressao = TimeSpan.FromMinutes(2);
 
     public Impressora(AgentConfig cfg, ILogger? log = null) { _cfg = cfg; _log = log; }
@@ -94,30 +96,17 @@ public sealed class Impressora
             return (false, impedimento);
         }
 
-        var tmp = Path.Combine(Path.GetTempPath(), $"msprint_{cupomId}.pdf");
-        var tmpEscala = Path.Combine(Path.GetTempPath(), $"msprint_{cupomId}_s.pdf");
         try
         {
-            await File.WriteAllBytesAsync(tmp, pdf, ct);
-
-            // Encaixe na área imprimível: reduz o conteúdo (escala %) centralizado, criando
-            // margem dos dois lados -> a térmica não corta o último dígito da direita.
-            // Se a escala falhar por qualquer motivo, imprime o PDF original (não trava).
-            var alvoImpressao = tmp;
-            if (_cfg.Escala < 100)
-            {
-                if (EscaladorPdf.TentarEscalar(tmp, tmpEscala, _cfg.Escala))
-                {
-                    alvoImpressao = tmpEscala;
-                    _log?.LogInformation("Escala {Pct}% aplicada (encaixe na área imprimível).", _cfg.Escala);
-                }
-                else
-                    _log?.LogWarning("Falha ao escalar {Id}; imprimindo original (pode cortar à direita).", cupomId);
-            }
-
             var alvo = NomeEfetivo();
-            // PDFtoPrinter usa o PDFium embutido — não depende de Acrobat/leitor instalado no terminal
-            await _printer.Print(new PrintingOptions(alvo, alvoImpressao), TimeoutImpressao);
+
+            // Motor v2 (PDFium + GDI) roda numa thread própria com teto de tempo: se o driver
+            // travar, não segura a conexão para sempre — vira FALHA e o servidor reenvia.
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeoutImpressao);
+            var trabalho = Task.Run(() => MotorImpressao.Imprimir(pdf, alvo, _cfg.Escala, _log), cts.Token);
+            var paginas = await trabalho.WaitAsync(cts.Token);
+            _log?.LogInformation("Cupom {Id}: {Pag} página(s) enviada(s) ao spool de {Imp} (escala {Esc}%).", cupomId, paginas, alvo, _cfg.Escala);
 
             // O spool aceitou — mas a impressora pode ter caído no meio do caminho. Pergunta de novo:
             // se ela está offline/sem papel AGORA, o job ficou preso na fila e nada saiu.
@@ -129,19 +118,18 @@ public sealed class Impressora
 
             return (true, "");
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             return (false, "cancelado (serviço encerrando)");
+        }
+        catch (OperationCanceledException)
+        {
+            return (false, $"impressão não concluiu em {TimeoutImpressao.TotalSeconds:0}s (driver/impressora travados)");
         }
         catch (Exception ex)
         {
             // qualquer erro de spool/driver/papel cai aqui -> vira FALHA -> reenvio pelo servidor
             return (false, $"erro ao imprimir: {ex.Message}");
-        }
-        finally
-        {
-            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* limpeza best-effort */ }
-            try { if (File.Exists(tmpEscala)) File.Delete(tmpEscala); } catch { }
         }
     }
 }

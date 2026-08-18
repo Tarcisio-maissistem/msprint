@@ -94,7 +94,8 @@ public sealed class FormConfig : Form
 
     private void CarregarIniSeExistir()
     {
-        _ini = Path.Combine(Path.GetDirectoryName(Instalacao.ExeAtual)!, "MSClient.ini");
+        // le a config JA INSTALADA (C:\MaisSistem\MSPrint), nao a da pasta do instalador
+        _ini = Instalacao.IniInstalado;
         if (!File.Exists(_ini)) return;
         foreach (var bruta in File.ReadAllLines(_ini, Encoding.UTF8))
         {
@@ -184,7 +185,13 @@ public sealed class FormConfig : Form
         if (!Validar(out var cnpj)) return;
         try
         {
-            _ini = Path.Combine(Path.GetDirectoryName(Instalacao.ExeAtual)!, "MSClient.ini");
+            // 0) o programa mora em C:\MaisSistem\MSPrint - copia o exe pra la (renomeando o antigo,
+            //    se houver) e guarda o .ini anterior como .bak. O instalador pode ter sido aberto de
+            //    qualquer pasta; nada fica onde ele foi executado.
+            if (!Instalacao.CopiarParaPastaInstalacao()) { Erro(Instalacao.UltimoErro); return; }
+            _ini = Instalacao.IniInstalado;
+            if (File.Exists(_ini))
+                File.Copy(_ini, _ini + $".bak-{DateTime.Now:yyyyMMdd-HHmm}", overwrite: true);
 
             // 1) grava o MSClient.ini com os valores da tela
             var sb = new StringBuilder();
@@ -210,13 +217,13 @@ public sealed class FormConfig : Form
             bool ok = Instalacao.RegistrarElevandoSePreciso();
 
             if (ok)
-                Ok("Instalado! O icone do MSPrint (bolinha) aparece na bandeja - verde = conectado.\nAtalhos NF-e e PDV criados na area de trabalho.");
+                Ok($"Instalado em {Instalacao.PastaInstalacao}. O icone do MSPrint (bolinha) aparece na bandeja - verde = conectado.\nAtalhos NF-e e PDV criados na area de trabalho. Este instalador ja pode ser apagado.");
             else
                 Erro("Falha ao registrar a tarefa. " + Instalacao.UltimoErro);
         }
         catch (UnauthorizedAccessException)
         {
-            Erro("Sem permissao para gravar aqui. Rode este instalador como Administrador.");
+            Erro($"Sem permissao para gravar em {Instalacao.PastaInstalacao}. Rode este instalador como Administrador.");
         }
         catch (Exception ex) { Erro("Falha ao instalar: " + ex.Message); }
     }

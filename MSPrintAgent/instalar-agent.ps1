@@ -15,7 +15,8 @@
 $ErrorActionPreference = "Stop"
 $nome = "MSPrintAgent"
 $dir  = $PSScriptRoot
-$ini  = Join-Path $dir "MSClient.ini"
+$ini  = "C:\MaisSistem\MSPrint\MSClient.ini"   # o programa mora SEMPRE aqui (regra do dono 17/08)
+New-Item -ItemType Directory -Path "C:\MaisSistem\MSPrint" -Force | Out-Null
 # COMPUTERNAME, nao USERDOMAIN: fora de dominio o USERDOMAIN vira "WORKGROUP" e a mensagem
 # final mostrava "WORKGROUP\usuario", que nao e o usuario que a tarefa usa (visto no teste 13/08)
 $usuario = "$env:COMPUTERNAME\$env:USERNAME"
@@ -66,6 +67,6 @@ if ($p.ExitCode -ne 0) {
 }
 
 Write-Host ""
-Write-Host "MSPrintAgent instalado como tarefa de logon (sessao do usuario $usuario)." -ForegroundColor Green
+Write-Host "MSPrintAgent instalado em C:\MaisSistem\MSPrint como tarefa de logon (usuario $usuario)." -ForegroundColor Green
 Write-Host "Config: $ini"
 Write-Host "Sobe sozinho a cada login e reinicia se cair. Imprime na termica normalmente."

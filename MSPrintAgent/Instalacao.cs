@@ -16,6 +16,54 @@ public static class Instalacao
     public static string ExeAtual =>
         Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "MSPrint.exe");
 
+    /// <summary>
+    /// Pasta FIXA de instalacao (regra do dono, 17/08): o instalador pode ser executado de qualquer
+    /// lugar (Downloads, Desktop, pendrive) mas o programa, o MSClient.ini, os logs e o historico
+    /// moram SEMPRE em C:\MaisSistem\MSPrint. Antes ficava tudo ao lado do instalador -> lixo no Desktop.
+    /// </summary>
+    public const string PastaInstalacao = @"C:\MaisSistem\MSPrint";
+    public static string ExeInstalado => Path.Combine(PastaInstalacao, "MSPrint.exe");
+    public static string IniInstalado => Path.Combine(PastaInstalacao, "MSClient.ini");
+
+    /// <summary>true = este processo esta rodando de dentro da pasta de instalacao.</summary>
+    public static bool RodandoDaPastaInstalada =>
+        string.Equals(Path.GetDirectoryName(ExeAtual)?.TrimEnd('\\'), PastaInstalacao, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Copia o exe que esta rodando para C:\MaisSistem\MSPrint\MSPrint.exe. Se ja existe um
+    /// instalado, RENOMEIA o antigo (MSPrint.exe.anterior-AAAAMMDD-HHmm) e poe o novo no lugar - nunca
+    /// apaga. Derruba o agente antigo antes (exe em uso nao pode ser renomeado? pode - o Windows
+    /// permite renomear exe rodando; mata mesmo assim para o agente novo subir limpo).
+    /// </summary>
+    public static bool CopiarParaPastaInstalacao()
+    {
+        try
+        {
+            Directory.CreateDirectory(PastaInstalacao);
+            if (RodandoDaPastaInstalada) return true;   // ja e o exe instalado (ex.: reinstalar/atualizar)
+            // mesma versao e mesmo tamanho ja instalados = nada a fazer (evita .old inutil quando
+            // o Instalar e o --registrar passam por aqui em sequencia)
+            if (File.Exists(ExeInstalado)
+                && new FileInfo(ExeInstalado).Length == new FileInfo(ExeAtual).Length
+                && FileVersionInfo.GetVersionInfo(ExeInstalado).ProductVersion == FileVersionInfo.GetVersionInfo(ExeAtual).ProductVersion)
+                return true;
+
+            foreach (var pr in Process.GetProcessesByName("MSPrint"))
+                if (pr.Id != Environment.ProcessId) { try { pr.Kill(); pr.WaitForExit(5000); } catch { } }
+
+            if (File.Exists(ExeInstalado))
+            {
+                // ".anterior-..." e nao ".old": o Atualizador limpa "*.old" no boot (Win32 casa
+                // "*.old" ate com ".old-2026...") e apagaria este backup - visto no teste de 17/08
+                var velho = ExeInstalado + $".anterior-{DateTime.Now:yyyyMMdd-HHmm}";
+                File.Move(ExeInstalado, velho, overwrite: true);
+            }
+            File.Copy(ExeAtual, ExeInstalado, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) { UltimoErro = "nao consegui copiar para " + PastaInstalacao + ": " + ex.Message; return false; }
+    }
+
     public static bool EhAdmin()
     {
         try { using var id = WindowsIdentity.GetCurrent(); return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator); }
@@ -35,7 +83,9 @@ public static class Instalacao
     /// </summary>
     public static bool RegistrarTarefaAgora()
     {
-        var exe = ExeAtual;
+        // a tarefa aponta para o exe INSTALADO (C:\MaisSistem\MSPrint), nunca para o instalador
+        // que o tecnico executou do Desktop/Downloads
+        var exe = File.Exists(ExeInstalado) ? ExeInstalado : ExeAtual;
         var dir = Path.GetDirectoryName(exe)!;
         var usuario = $"{Environment.MachineName}\\{Environment.UserName}";
 
@@ -124,7 +174,8 @@ public static class Instalacao
         if (EhAdmin()) return RegistrarEIniciar();
         try
         {
-            var psi = new ProcessStartInfo(ExeAtual, "--registrar") { UseShellExecute = true, Verb = "runas" };
+            var alvo = File.Exists(ExeInstalado) ? ExeInstalado : ExeAtual;
+            var psi = new ProcessStartInfo(alvo, "--registrar") { UseShellExecute = true, Verb = "runas" };
             using var p = Process.Start(psi)!;
             p.WaitForExit();
             if (p.ExitCode != 0) UltimoErro = "o registro elevado terminou com erro (permissao negada?).";
@@ -136,6 +187,7 @@ public static class Instalacao
     /// <summary>Registra a tarefa e ja sobe o agente. Usado pelo modo --registrar (elevado).</summary>
     public static bool RegistrarEIniciar()
     {
+        if (!CopiarParaPastaInstalacao()) return false;   // garante o exe em C:\MaisSistem\MSPrint
         if (!RegistrarTarefaAgora()) return false;
         IniciarAgora();
         return true;

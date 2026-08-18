@@ -114,7 +114,10 @@ public static class Atualizador
         try
         {
             var pasta = Path.GetDirectoryName(Instalacao.ExeAtual)!;
-            foreach (var f in Directory.GetFiles(pasta, "*.old")) { try { File.Delete(f); } catch { } }
+            // so o ".old" exato do update - o padrao Win32 "*.old" casaria tambem com
+            // "MSPrint.exe.anterior-..." (backup do instalador), que deve FICAR
+            foreach (var f in Directory.GetFiles(pasta, "*.old"))
+                if (f.EndsWith(".old", StringComparison.OrdinalIgnoreCase)) { try { File.Delete(f); } catch { } }
             var novo = Path.Combine(pasta, "MSPrint.novo.exe");
             if (File.Exists(novo)) { try { File.Delete(novo); } catch { } }
         }

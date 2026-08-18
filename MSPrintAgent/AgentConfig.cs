@@ -22,6 +22,9 @@ public sealed class AgentConfig
     // até a borda física -> o último dígito da direita cortava. 96% encaixa o conteúdo
     // na área imprimível (margem dos dois lados). 100 = sem redução (comportamento antigo).
     public int    Escala     { get; set; } = 96;
+    // De onde o botao Atualizar busca a versao nova. Default = servidor fiscal; da para apontar
+    // para outro host (homologacao/contingencia) so editando o .ini, sem recompilar.
+    public string UrlAtualizacao { get; set; } = "https://fiscal.maissistem.com.br/downloads/";
 
     // A "trinca" que identifica o terminal para o servidor. É o que a chave da NF-e carrega.
     public string Trinca => $"{Cnpj}|{Modelo}|{Serie}";
@@ -62,6 +65,7 @@ public sealed class AgentConfig
                 case "margemtopo": if (int.TryParse(valor, out var mt)) cfg.MargemTopo = mt; break;
                 case "margemesq":  if (int.TryParse(valor, out var me)) cfg.MargemEsq = me; break;
                 case "escala":     if (int.TryParse(valor, out var es) && es is >= 50 and <= 100) cfg.Escala = es; break;
+                case "urlatualizacao": if (valor.Length > 0) cfg.UrlAtualizacao = valor.EndsWith('/') ? valor : valor + "/"; break;
             }
         }
         return cfg;
@@ -81,6 +85,7 @@ public sealed class AgentConfig
         sb.AppendLine($"margemTopo = {MargemTopo}");
         sb.AppendLine($"margemEsq  = {MargemEsq}");
         sb.AppendLine($"escala     = {Escala}");
+        sb.AppendLine($"urlAtualizacao = {UrlAtualizacao}");
         File.WriteAllText(caminho, sb.ToString(), new UTF8Encoding(false)); // sem BOM
     }
 

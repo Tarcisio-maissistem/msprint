@@ -18,8 +18,11 @@ namespace MSPrintAgent;
 /// </summary>
 public static class Atualizador
 {
-    public const string UrlBase   = "https://fiscal.maissistem.com.br/downloads/";
-    public const string UrlLatest = UrlBase + "msprint-latest.json";
+    /// <summary>Pasta publicada (do MSClient.ini, campo urlAtualizacao). Sempre termina em "/".</summary>
+    public static string UrlBase =>
+        EstadoConexao.Instancia.Config?.UrlAtualizacao ?? "https://fiscal.maissistem.com.br/downloads/";
+
+    public static string UrlLatest => UrlBase + "msprint-latest.json";
 
     private const long TamanhoMinimo = 20 * 1024 * 1024;  // exe autocontido tem ~180 MB; menos que isso e' erro/pagina HTML
 

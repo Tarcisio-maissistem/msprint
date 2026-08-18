@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 //   (sem argumento)  -> janela do INSTALADOR (digita CNPJ, escolhe impressora, Instalar)
 //   --agent          -> roda o AGENTE em segundo plano com icone na bandeja
 //   --registrar      -> (uso interno, elevado) registra a tarefa de logon e sai
+//   --atualizar      -> baixa a versao nova, troca o exe e re-registra (use --silencioso p/ sem janela)
 
 internal static class Program
 {
@@ -27,10 +28,33 @@ internal static class Program
 
         if (args.Contains("--agent"))     return RodarAgente(args);
         if (args.Contains("--registrar")) return Instalacao.RegistrarEIniciar() ? 0 : 1;
+        if (args.Contains("--atualizar")) return Atualizar(args);
 
         // Sem argumento: instalador com janela
         Application.Run(new FormConfig());
         return 0;
+    }
+
+    /// <summary>
+    /// Modo --atualizar: baixa e troca a versao SEM janela (suporte remoto e teste automatizado).
+    /// Escreve o resultado no log do agente e devolve 0 = ok / 1 = falhou.
+    /// </summary>
+    private static int Atualizar(string[] args)
+    {
+        // o Atualizador le a URL do .ini; sem isso usaria o default do servidor fiscal
+        var iniPath = Path.Combine(PastaExe, "MSClient.ini");
+        EstadoConexao.Instancia.IniPath = iniPath;
+        EstadoConexao.Instancia.Config = AgentConfig.Load(iniPath);
+
+        var (ok, msg) = Atualizador.AtualizarAsync().GetAwaiter().GetResult();
+        var log = new LogArquivoProvider(@"C:\MaisSistem\MSPrint\logs\agent.log").CreateLogger("Atualizador");
+        if (ok) log.LogInformation("--atualizar: {Msg}", msg);
+        else    log.LogError("--atualizar FALHOU: {Msg}", msg);
+        // silencioso quando pedido (o suporte roda pela tarefa agendada, sem ninguem na frente)
+        if (!args.Contains("--silencioso"))
+            MessageBox.Show(msg, "MSPrint", MessageBoxButtons.OK,
+                ok ? MessageBoxIcon.Information : MessageBoxIcon.Error);
+        return ok ? 0 : 1;
     }
 
     private static int RodarAgente(string[] args)

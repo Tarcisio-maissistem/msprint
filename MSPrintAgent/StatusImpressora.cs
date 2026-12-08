@@ -56,7 +56,9 @@ public static class StatusImpressora
         }
 
         /// <summary>Uma linha legível para o log e para o status.json do servidor.</summary>
-        public string Resumo() => $"{Nome} [porta={Porta}; driver={Driver}; status=0x{Status:X}; jobs={Jobs}]";
+        /// v1.9.3: leva também o dpi e a área que o driver informa — é o que decide se o cupom-imagem
+        /// sai ponto a ponto ou reduzido, e assim dá para ver de longe (status.json) sem pedir log à loja.
+        public string Resumo() => $"{Nome} [porta={Porta}; driver={Driver}; status=0x{Status:X}; jobs={Jobs}{MotorImpressao.GeometriaResumo(Nome)}]";
     }
 
     /// <summary>Consulta o spooler. Devolve null se não der para consultar (nunca lança).</summary>

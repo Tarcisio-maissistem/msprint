@@ -207,12 +207,44 @@ public static class Instalacao
         catch { }
     }
 
+    // v1.10.1 (08/12/2026, pedido do dono): os atalhos usam o endereco COM a porta 8443
+    public const string UrlEmissor = "https://fiscal.maissistem.com.br:8443";
+    public static string UrlNfe => UrlEmissor + "/management/sainvoices";
+    public static string UrlPdv => UrlEmissor + "/pos";
+
     /// <summary>Cria os atalhos NF-e e PDV na Area de Trabalho do usuario.</summary>
     public static void CriarAtalhos()
     {
         var desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        CriarUrl(Path.Combine(desk, "NF-e.url"), "https://fiscal.maissistem.com.br/management/sainvoices");
-        CriarUrl(Path.Combine(desk, "PDV.url"),  "https://fiscal.maissistem.com.br/pos");
+        CriarUrl(Path.Combine(desk, "NF-e.url"), UrlNfe);
+        CriarUrl(Path.Combine(desk, "PDV.url"),  UrlPdv);
+    }
+
+    /// <summary>
+    /// v1.10.1: corrige os atalhos ja existentes que apontam para o endereco SEM porta (instalados ate a 1.10.0).
+    /// Roda na partida do agente, entao as lojas que se atualizam sozinhas ganham o atalho novo sem reinstalar.
+    /// So reescreve atalho que existe e aponta para fiscal.maissistem.com.br sem ":"; nao cria nem apaga nada.
+    /// Devolve quantos atalhos foram corrigidos.
+    /// </summary>
+    public static int CorrigirAtalhosAntigos()
+    {
+        var desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        var n = 0;
+        foreach (var (nome, url) in new[] { ("NF-e.url", UrlNfe), ("PDV.url", UrlPdv) })
+        {
+            var caminho = Path.Combine(desk, nome);
+            try
+            {
+                if (!File.Exists(caminho)) continue;
+                var txt = File.ReadAllText(caminho);
+                // antigo = aponta para o Emissor sem porta; ja corrigido ou de outro endereco = nao mexe
+                if (!txt.Contains("URL=https://fiscal.maissistem.com.br/", StringComparison.OrdinalIgnoreCase)) continue;
+                CriarUrl(caminho, url);
+                n++;
+            }
+            catch { }
+        }
+        return n;
     }
 
     private static void CriarUrl(string caminho, string url)

@@ -14,6 +14,8 @@ public sealed class TerminalConectado
     /// <summary>Versão do agente e impressora efetiva, informadas no OLA (agente >= 1.4.0).</summary>
     public string? VersaoAgente { get; init; }
     public string? Impressora { get; init; }
+    /// <summary>v1.4.0: computador ("NOME~código") informado no OLA (agente >= 1.10.0).</summary>
+    public string? Maquina { get; init; }
 }
 
 /// <summary>

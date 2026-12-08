@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Testes da logica pura do MSPrint (entrega unica). Os fontes sao LINKADOS, nao ha referencia
+       ao projeto WinForms: roda em qualquer SO com `dotnet test`. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\MSPrintAgent\EntregaUnica.cs" Link="EntregaUnica.cs" />
+    <Compile Include="..\MSPrintAgent\CupomImagem.cs" Link="CupomImagem.cs" />
+    <Compile Include="..\MSPrintAgent\PoliticaAtualizacao.cs" Link="PoliticaAtualizacao.cs" />
+    <Compile Include="..\MSPrintAgent\MascaraCnpj.cs" Link="MascaraCnpj.cs" />
+    <Compile Include="..\MSPrintAgent\AgentConfig.cs" Link="AgentConfig.cs" />
+    <Compile Include="..\MSPrintServer\ControleAtualizacao.cs" Link="ControleAtualizacao.cs" />
+    <Compile Include="..\MSPrintServer\ControleEnvio.cs" Link="ControleEnvio.cs" />
+    <Compile Include="..\MSPrintServer\ControleDono.cs" Link="ControleDono.cs" />
+    <Compile Include="..\MSPrintAgent\Protocolo.cs" Link="Protocolo.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+</Project>

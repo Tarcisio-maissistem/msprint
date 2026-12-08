@@ -30,12 +30,13 @@ public sealed class FormConfig : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false; MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(450, 410);
+        ClientSize = new Size(450, 452);
 
         int x1 = 20, x2 = 155, w = 275, y = 20, h = 26, dy = 38;
 
         AddLabel("CNPJ da loja:", x1, y + 3);
         _cnpj.SetBounds(x2, y, w, h); _cnpj.MaxLength = 18; Controls.Add(_cnpj); y += dy;
+        _cnpj.TextChanged += (_, _) => AplicarMascaraCnpj();   // v1.9.1: 00.000.000/0000-00 enquanto digita
 
         AddLabel("Serie (caixa):", x1, y + 3);
         _serie.SetBounds(x2, y, 80, h); _serie.MaxLength = 3; Controls.Add(_serie);
@@ -62,6 +63,26 @@ public sealed class FormConfig : Form
         var btFechar = new Button { Text = "Fechar", Left = x1 + 300, Top = y, Width = 100, Height = 30 };
         btFechar.Click += (_, _) => Close();
         Controls.Add(btFechar);
+        y += 42;
+
+        // v1.6.0: calibrar margens daqui também, e religar o agente se alguém fechou pela bandeja
+        var btAjustes = new Button { Text = "Ajustes de impressao", Left = x1, Top = y, Width = 185, Height = 30 };
+        btAjustes.Click += (_, _) =>
+        {
+            if (!File.Exists(Instalacao.IniInstalado)) { Erro("Instale o terminal primeiro."); return; }
+            using var f = new FormAjustes(Instalacao.IniInstalado);
+            f.ShowDialog(this);
+        };
+        Controls.Add(btAjustes);
+
+        var btIniciar = new Button { Text = "Iniciar MSPrint", Left = x1 + 200, Top = y, Width = 200, Height = 30 };
+        btIniciar.Click += (_, _) =>
+        {
+            if (!File.Exists(Instalacao.ExeInstalado)) { Erro("Instale o terminal primeiro."); return; }
+            Instalacao.IniciarAgora();   // roda a tarefa de logon: agente sobe na bandeja (instancia unica)
+            Ok("MSPrint iniciado - confira a bolinha na bandeja (verde = conectado).");
+        };
+        Controls.Add(btIniciar);
         y += 46;
 
         _status.SetBounds(x1, y, 410, 46); _status.ForeColor = Color.DimGray;
@@ -125,7 +146,27 @@ public sealed class FormConfig : Form
     private string ImpressoraEscolhida()
         => _impressora.SelectedIndex <= 0 ? "" : _impressora.SelectedItem!.ToString()!;
 
-    private static string SoDigitos(string s) => new(s.Where(char.IsDigit).ToArray());
+    private static string SoDigitos(string s) => MascaraCnpj.SoDigitos(s);
+
+    private bool _mascarando;   // evita reentrar no TextChanged ao regravar o texto formatado
+
+    /// <summary>v1.9.1: reescreve o campo no formato do CNPJ e devolve o cursor ao mesmo dígito.</summary>
+    private void AplicarMascaraCnpj()
+    {
+        if (_mascarando) return;
+        var atual = _cnpj.Text;
+        var formatado = MascaraCnpj.Formatar(atual);
+        if (formatado == atual) return;
+        int cursor = Math.Min(_cnpj.SelectionStart, atual.Length);
+        int digitosAntes = MascaraCnpj.SoDigitos(atual[..cursor]).Length;
+        _mascarando = true;
+        try
+        {
+            _cnpj.Text = formatado;
+            _cnpj.SelectionStart = MascaraCnpj.PosicaoDoCursor(formatado, digitosAntes);
+        }
+        finally { _mascarando = false; }
+    }
 
     private bool Validar(out string cnpj)
     {
@@ -193,19 +234,16 @@ public sealed class FormConfig : Form
             if (File.Exists(_ini))
                 File.Copy(_ini, _ini + $".bak-{DateTime.Now:yyyyMMdd-HHmm}", overwrite: true);
 
-            // 1) grava o MSClient.ini com os valores da tela
-            var sb = new StringBuilder();
-            sb.AppendLine("[Configuracoes]");
-            sb.AppendLine($"ipServidor = {_servidor.Text.Trim()}");
-            sb.AppendLine($"port       = {_porta.Text.Trim()}");
-            sb.AppendLine($"cnpj       = {cnpj}");
-            sb.AppendLine($"serie      = {SoDigitos(_serie.Text).PadLeft(3, '0')}");
-            sb.AppendLine($"modelo     = {(_modelo.Text.Trim().Length > 0 ? _modelo.Text.Trim() : "65")}");
-            sb.AppendLine($"impressora = {ImpressoraEscolhida()}");
-            sb.AppendLine("margemTopo = 0");
-            sb.AppendLine("margemEsq  = 0");
-            sb.AppendLine("escala     = 96"); // encaixa o cupom na área imprimível (não corta à direita)
-            File.WriteAllText(_ini, sb.ToString(), new UTF8Encoding(false));
+            // 1) grava o MSClient.ini com os valores da tela. Parte do .ini que já existe (se houver)
+            //    para NÃO zerar a calibração de margens/escala nem a urlAtualizacao ao reinstalar.
+            var cfg = AgentConfig.Load(_ini);
+            cfg.IpServidor = _servidor.Text.Trim();
+            cfg.Port = int.Parse(_porta.Text.Trim());
+            cfg.Cnpj = cnpj;
+            cfg.Serie = SoDigitos(_serie.Text).PadLeft(3, '0');
+            cfg.Modelo = _modelo.Text.Trim().Length > 0 ? _modelo.Text.Trim() : "65";
+            cfg.Impressora = ImpressoraEscolhida();
+            cfg.Save(_ini);
 
             // 2) atalhos NF-e e PDV na area de trabalho
             Instalacao.CriarAtalhos();

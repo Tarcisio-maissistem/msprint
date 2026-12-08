@@ -113,11 +113,11 @@ public sealed class FormHistorico : Form
             var cfg = EstadoConexao.Instancia.Config ?? new AgentConfig();
             var impressora = new Impressora(cfg);
             var pdf = await File.ReadAllBytesAsync(item.Pdf);
-            var (ok, motivo) = await impressora.ImprimirAsync(pdf, item.CupomId + "-re", CancellationToken.None);
+            var (ok, motivo, _) = await impressora.ImprimirAsync(pdf, item.CupomId + "-re", CancellationToken.None);
             // a reimpressao entra no historico como qualquer outra (sem duplicar o PDF guardado)
             HistoricoImpressao.Instancia.Registrar(item.CupomId + " (2a via)", impressora.NomeEfetivo(), ok, motivo, null);
             _status.ForeColor = ok ? Color.SeaGreen : Color.Firebrick;
-            _status.Text = ok ? "reimpresso." : "falhou: " + motivo;
+            _status.Text = ok ? (motivo.Length == 0 ? "reimpresso." : "enviado: " + motivo) : "falhou: " + motivo;
         }
         catch (Exception ex)
         {

@@ -43,6 +43,7 @@ public sealed class StatusJson
                 // pedindo o log na máquina do cliente (caso de 16/08/2026).
                 impressora = t.Impressora ?? "(agente antigo — não informa)",
                 versaoAgente = t.VersaoAgente ?? "?",
+                computador = ControleDono.Nome(t.Maquina),          // v1.4.0
                 conectadoDesde = t.DesdeUtc.ToLocalTime(),
                 ultimoContato = t.UltimoContatoUtc.ToLocalTime(),
                 filaPendente = _fila.Contar(t.Trinca),
@@ -53,7 +54,8 @@ public sealed class StatusJson
             var status = new
             {
                 servico = "MSPrintServer",
-                versao = "1.1.0",
+                // v1.3.0: a versão vem do assembly (<Version> do csproj) — o "1.2.0" escrito à mão ficaria errado a cada release
+                versao = typeof(StatusJson).Assembly.GetName().Version?.ToString(3) ?? "?",
                 agora = DateTime.Now,
                 noArDesde = _inicioUtc.ToLocalTime(),
                 porta = _cfg.Port,

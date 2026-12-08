@@ -20,8 +20,12 @@
          1.5.0: versao no rodape + botao Atualizar, historico de impressao e troca de impressora na bandeja
          1.5.1: instala SEMPRE em C:\MaisSistem\MSPrint (instalador roda de qualquer pasta; antigo vira .old)
          1.5.2: motor de impressao novo — PDFium embutido + GDI, sem exe externo nem dialogo
-                (PDFtoPrinter_m.exe travava com "PDF corrupted?" e o agente dava OK sem papel) -->
-    <Version>1.5.2</Version>
+                (PDFtoPrinter_m.exe travava com "PDF corrupted?" e o agente dava OK sem papel)
+         1.6.0: sem corte na direita (papel na largura do driver, teto 72 mm, apara margem branca),
+                tela "Ajustes de impressao" (margens em mm), Sincronizar agora e Fechar na bandeja
+         1.7.0: ENTREGA UNICA - cada cupom entra na fila do Windows uma vez so; impressora parada
+                nao vira mais FALHA/reenvio (o Windows segura e imprime quando ela voltar) -->
+    <Version>1.10.1</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Ícone amigável do exe (aparece no Explorer, atalho e barra de tarefas) -->
     <ApplicationIcon>msprint.ico</ApplicationIcon>

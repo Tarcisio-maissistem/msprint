@@ -10,6 +10,9 @@ using Microsoft.Extensions.Logging;
 //   --agent          -> roda o AGENTE em segundo plano com icone na bandeja
 //   --registrar      -> (uso interno, elevado) registra a tarefa de logon e sai
 //   --atualizar      -> baixa a versao nova, troca o exe e re-registra (use --silencioso p/ sem janela)
+//   --versao <arq>   -> (uso interno, v1.9.0) grava a versao deste exe no arquivo e sai: e o teste que a
+//                       atualizacao automatica faz no exe BAIXADO antes de trocar o que esta rodando
+//   --aguardar-pid N -> (uso interno, v1.9.0) junto de --agent: espera o processo N (a versao velha) sair
 
 internal static class Program
 {
@@ -26,9 +29,11 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         Application.SetHighDpiMode(HighDpiMode.SystemAware);
 
+        if (args.Contains("--versao"))    return GravarVersao(args);   // antes de tudo: nao abre janela nem toca em nada
         if (args.Contains("--agent"))     return RodarAgente(args);
         if (args.Contains("--registrar")) return Instalacao.RegistrarEIniciar() ? 0 : 1;
         if (args.Contains("--atualizar")) return Atualizar(args);
+        if (args.Contains("--teste-impressao")) return TesteImpressao(args);
 
         // Sem argumento: instalador com janela
         Application.Run(new FormConfig());
@@ -57,11 +62,93 @@ internal static class Program
         return ok ? 0 : 1;
     }
 
+    /// <summary>
+    /// Modo suporte (v1.6.0): imprime um PDF de cupom (ou a folha de margens) com a calibração do
+    /// .ini, sem servidor. Uso: MSPrint.exe --teste-impressao "Impressora" [cupom.pdf] [--arquivo saida] [--reforco 0..2] [--area-px N]
+    /// --arquivo manda para arquivo (ex.: Microsoft Print to PDF) — confere a geometria sem gastar papel.
+    /// Resultado vai no agent.log; devolve 0 = enviado / 1 = falhou.
+    /// </summary>
+    private static int TesteImpressao(string[] args)
+    {
+        var log = new LogArquivoProvider(@"C:\MaisSistem\MSPrint\logs\agent.log").CreateLogger("TesteImpressao");
+        try
+        {
+            var i = Array.IndexOf(args, "--teste-impressao");
+            var livres = args.Skip(i + 1).TakeWhile(a => !a.StartsWith("--")).ToList();
+            var j = Array.IndexOf(args, "--arquivo");
+            var saida = j >= 0 && j + 1 < args.Length ? args[j + 1] : null;
+
+            var cfg = AgentConfig.Load(Path.Combine(PastaExe, "MSClient.ini"));
+            var impressora = livres.Count > 0 ? livres[0] : new Impressora(cfg).NomeEfetivo();
+            var ajustes = MotorImpressao.Ajustes.De(cfg);
+            // v1.9.2: --reforco N compara os níveis sem mexer no .ini
+            var k = Array.IndexOf(args, "--reforco");
+            if (k >= 0 && k + 1 < args.Length && int.TryParse(args[k + 1], out var rf))
+                ajustes = ajustes with { Reforco = Math.Clamp(rf, 0, CupomImagem.ReforcoMax) };
+            // v1.9.3: --area-px N finge a área (em pontos) que o driver informa, para reproduzir no
+            // escritório a impressora de uma loja cujo driver diz ter menos de 576 pontos
+            var m = Array.IndexOf(args, "--area-px");
+            double area = m >= 0 && m + 1 < args.Length && double.TryParse(args[m + 1], out var ap) ? ap : 0;
+            int folhas = livres.Count > 1
+                ? MotorImpressao.Imprimir(File.ReadAllBytes(livres[1]), impressora, ajustes, log, saida, area)
+                : MotorImpressao.ImprimirTeste(impressora, ajustes, null, saida);
+            log.LogInformation("--teste-impressao: {Folhas} folha(s) em {Imp} (saida={Saida}).", folhas, impressora, saida ?? "papel");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            log.LogError("--teste-impressao FALHOU: {Msg}", ex.Message);
+            return 1;
+        }
+    }
+
+    /// <summary>
+    /// Modo --versao &lt;arquivo&gt; (v1.9.0): prova que este exe abre e diz que versao e'. Grava em arquivo
+    /// porque o MSPrint e' programa de janela (sem console): a saida padrao nao e' confiavel.
+    /// </summary>
+    private static int GravarVersao(string[] args)
+    {
+        try
+        {
+            var i = Array.IndexOf(args, "--versao");
+            if (i < 0 || i + 1 >= args.Length) return 2;
+            File.WriteAllText(args[i + 1], Versao.Atual);
+            return 0;
+        }
+        catch { return 1; }
+    }
+
+    /// <summary>
+    /// v1.9.0: quem subiu este processo foi a versao velha, logo depois de trocar o exe. Ela ainda segura
+    /// a trava de instancia unica por alguns instantes: espera sair (ate 30 s); se travou, encerra.
+    /// </summary>
+    private static void AguardarAntecessor(string[] args)
+    {
+        var i = Array.IndexOf(args, "--aguardar-pid");
+        if (i < 0 || i + 1 >= args.Length || !int.TryParse(args[i + 1], out var pid)) return;
+        try
+        {
+            using var velho = System.Diagnostics.Process.GetProcessById(pid);
+            if (!velho.WaitForExit(30000)) { velho.Kill(); velho.WaitForExit(5000); }
+        }
+        catch { /* ja saiu (GetProcessById lanca) - e' o caso normal */ }
+    }
+
     private static int RodarAgente(string[] args)
     {
+        AguardarAntecessor(args);
+
         // Instancia unica (defesa F2)
         using var mutex = new Mutex(true, @"Global\MSPrintAgent_UnicaInstancia", out var souOUnico);
-        if (!souOUnico) return 0;
+        if (!souOUnico)
+        {
+            // partida normal com outro agente rodando: sai. Vindo de uma atualizacao, a trava pode levar
+            // um instante para ser solta pelo processo antigo: espera um pouco antes de desistir.
+            if (!args.Contains("--aguardar-pid")) return 0;
+            try { souOUnico = mutex.WaitOne(TimeSpan.FromSeconds(20)); }
+            catch (AbandonedMutexException) { souOUnico = true; }   // o antigo morreu segurando: a trava e' nossa
+            if (!souOUnico) return 0;
+        }
 
         // Rede de seguranca: nenhuma excecao solta derruba o terminal.
         TaskScheduler.UnobservedTaskException += (_, e) => e.SetObserved();
@@ -74,15 +161,20 @@ internal static class Program
         var versao = Versao.Atual;
         EstadoConexao.Instancia.IniPath = iniPath;
         Atualizador.LimparSobras();             // apaga o .exe.old da atualizacao anterior
+        var atalhosCorrigidos = Instalacao.CorrigirAtalhosAntigos();   // v1.10.1: atalhos NF-e/PDV com a porta 8443
 
         var builder = Host.CreateApplicationBuilder(args);
         builder.Logging.ClearProviders();
         builder.Logging.AddProvider(new LogArquivoProvider(@"C:\MaisSistem\MSPrint\logs\agent.log"));
         builder.Services.AddHostedService(sp =>
             new AgenteWorker(iniPath, versao, sp.GetRequiredService<ILogger<AgenteWorker>>()));
+        builder.Services.AddHostedService<AtualizacaoAutomatica>();   // v1.9.0: se atualiza sozinho
 
         var host = builder.Build();
         host.Start();
+        if (atalhosCorrigidos > 0)
+            host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Instalacao")
+                .LogInformation("Atalhos da area de trabalho corrigidos para {Url}: {N}", Instalacao.UrlEmissor, atalhosCorrigidos);
 
         Application.Run(new BandejaIcone()); // laco da bandeja (bloqueia ate sair)
 

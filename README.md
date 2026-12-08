@@ -2,7 +2,7 @@
 
 Reescrita em **.NET 8** do antigo MSServer/MSClient (Delphi/Indy) da Mais Sistem. Sistema de
 impressão do servidor fiscal: o emissor gera o PDF do cupom, o **servidor** roteia pela chave da
-NF-e e o **agente** (no terminal) imprime na térmica. Windows-only. Versão atual: **1.3.0**.
+NF-e e o **agente** (no terminal) imprime na térmica. Windows-only. Versão atual: **1.6.0** (router 1.2.0).
 
 ## Componentes
 - **MSPrintServer/** — serviço Windows (porta **3011**). Vigia a pasta de Entrada, lê a chave de

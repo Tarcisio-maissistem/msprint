@@ -10,7 +10,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <OutputType>Exe</OutputType>
     <AssemblyName>MSPrintServer</AssemblyName>
-    <Version>1.1.0</Version>
+    <!-- 1.2.0: cada cupom vai UMA vez por conexao; FALHA espera 30 s antes de tentar de novo -->
+    <Version>1.4.0</Version>
   </PropertyGroup>
 
   <ItemGroup>

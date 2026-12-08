@@ -22,6 +22,14 @@ public static class Protocolo
     public const string Falha = "FALHA";
     public const string Ping  = "PING";
     public const string Pong  = "PONG";
+    /// <summary>v1.9.0: servidor -> terminal, "ATUALIZAR versao". O agente consulta e se atualiza sozinho.</summary>
+    public const string Atualizar = "ATUALIZAR";
+
+    /// <summary>v1.10.0: servidor -> terminal. "EMUSO nome" = este CNPJ+série é de outro computador;
+    /// "REVOGADO nome" = outro computador assumiu. Nome URL-encoded.</summary>
+    public const string EmUso = "EMUSO", Revogado = "REVOGADO";
+    /// <summary>v1.10.0: 7º argumento do OLA — o operador confirmou "Usar neste computador".</summary>
+    public const string Assumir = "ASSUMIR";
 
     public static readonly TimeSpan IntervaloPing = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan TimeoutPong   = TimeSpan.FromSeconds(45); // 3 pings sem resposta = conexão morta
@@ -31,11 +39,18 @@ public static class Protocolo
     /// mesmo tendo espaços. Servidor antigo ignora o argumento extra (ele exige >= 3 args),
     /// então dá para atualizar agente e servidor em qualquer ordem.
     /// </summary>
-    public static byte[] LinhaOla(AgentConfig c, string versao, string? impressora = null)
+    /// <remarks>
+    /// v1.10.0: + o COMPUTADOR ("NOME~código") e, se o operador confirmou, ASSUMIR. Os argumentos
+    /// são por posição, então impressora vazia vai como "-" quando há computador.
+    /// </remarks>
+    public static byte[] LinhaOla(AgentConfig c, string versao, string? impressora = null,
+                                  string? maquina = null, bool assumir = false)
     {
+        var temMaquina = !string.IsNullOrWhiteSpace(maquina);
         var extra = string.IsNullOrWhiteSpace(impressora)
-            ? ""
+            ? (temMaquina ? " -" : "")
             : " " + Uri.EscapeDataString(impressora.Length > 300 ? impressora[..300] : impressora);
+        if (temMaquina) extra += " " + Uri.EscapeDataString(maquina!) + (assumir ? " " + Assumir : "");
         return Encoding.UTF8.GetBytes($"{Ola} {c.Cnpj} {c.Serie} {c.Modelo} {versao}{extra}\n");
     }
 
